@@ -60,14 +60,19 @@ public class AstBuilderTests
     [Fact]
     public void StructureFunction_CoversEveryInstruction_AcrossFixture()
     {
-        // Only counts instructions IrLowering.Lower maps to non-null; nothing else should be silently dropped.
+        // Structuring must not lose a statement. The baseline is what IrLowering
+        // emits per block, not the raw instruction count: a definition with a single
+        // use is deliberately folded into that use, so the AST legitimately holds
+        // fewer leaves than there are instructions.
         var m = LoadFixture();
         var funcNames = BuildFuncNames(m);
         foreach (var fn in m.Functions)
         {
             var cfg = GraphBuilder.Build(fn);
             var lowering = new IrLowering(fn, m, funcNames);
-            int expected = fn.Instructions.Count(i => lowering.Lower(i) is not null);
+            var defUse = DefUse.Build(fn);
+
+            int expected = cfg.Blocks.Sum(b => lowering.LowerSequence(b.Instructions, defUse).Count);
 
             var ast = Structure(fn, m, funcNames);
             int actual = Flatten(ast).OfType<AstLeaf>().Count();
@@ -75,6 +80,54 @@ public class AstBuilderTests
             Assert.True(expected == actual,
                 $"fn#{fn.FunctionIndex}: expected {expected} lowered statements, AST has {actual}");
         }
+    }
+
+    [Fact]
+    public void FoldingNeverLowersFewerStatementsThanRawInstructions_AcrossFixture()
+    {
+        // The other half of the invariant: folding merges a definition into its
+        // consumer, it never discards one. Every instruction that lowers at all must
+        // still be represented by a statement somewhere.
+        var m = LoadFixture();
+        var funcNames = BuildFuncNames(m);
+        foreach (var fn in m.Functions)
+        {
+            var cfg = GraphBuilder.Build(fn);
+            var lowering = new IrLowering(fn, m, funcNames);
+            var defUse = DefUse.Build(fn);
+
+            int raw = fn.Instructions.Count(i => lowering.Lower(i) is not null);
+            int folded = cfg.Blocks.Sum(b => lowering.LowerSequence(b.Instructions, defUse).Count);
+
+            Assert.True(folded <= raw,
+                $"fn#{fn.FunctionIndex}: folding produced {folded} statements from {raw} instructions");
+            Assert.True(folded >= raw - CountFoldable(fn, cfg, defUse),
+                $"fn#{fn.FunctionIndex}: {raw - folded} statements lost, more than the " +
+                $"{CountFoldable(fn, cfg, defUse)} foldable definitions");
+        }
+    }
+
+    // How many definitions the lowering is entitled to fold away: single-use values
+    // whose consumer sits in the same basic block.
+    private static int CountFoldable(HlFunction fn, ControlFlowGraph cfg, DefUse defUse)
+    {
+        int count = 0;
+        foreach (BasicBlock block in cfg.Blocks)
+        {
+            if (block.Instructions.IsEmpty) continue;
+            int first = block.Instructions[0].Offset;
+            int last = block.Instructions[^1].Offset;
+
+            foreach (HlInstruction instr in block.Instructions)
+            {
+                int dst = defUse.Defined(instr.Offset);
+                if (dst < 0) continue;
+
+                int use = defUse.SingleUseOf(dst);
+                if (use >= first && use <= last && defUse.CanInlineInto(fn, instr.Offset, use)) count++;
+            }
+        }
+        return count;
     }
 
     [Fact]

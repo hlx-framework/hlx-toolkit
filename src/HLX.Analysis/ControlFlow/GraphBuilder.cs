@@ -45,7 +45,32 @@ public static class GraphBuilder
             var shape = ControlFlowClassifier.Classify(last);
 
             foreach (var (target, kind, caseValue) in shape.Successors)
+            {
+                // Same bound as the leader scan above: a target past the end of the
+                // array was never made a leader, so it has no block to point at.
+                if ((uint)target >= (uint)count)
+                {
+                    // A switch is the exception. HashLink always stores a default
+                    // offset and writes one past the end of the function when the
+                    // source had no `default:` clause - a sentinel, not a target.
+                    //
+                    // The runtime falls through to the next instruction for any
+                    // value outside the case table anyway, and that path is real
+                    // code: `Const.get` switches on an enum read out of a data file
+                    // and throws `"Invalid constant value: "` for anything it does
+                    // not recognise. Dropping the edge left that block with no
+                    // predecessor, so the structurer never visited it and the whole
+                    // tail of the function was dumped as commented-out gotos - and
+                    // since a commented `goto` is not a jump, the emitted code ran
+                    // the wrong branch and said nothing.
+                    if (kind == EdgeKind.SwitchDefault && block.End < count)
+                        edges.Add(new CfgEdge(block.Id, blockByOffset[block.End],
+                            EdgeKind.SwitchDefault, null));
+                    continue;
+                }
+
                 edges.Add(new CfgEdge(block.Id, blockByOffset[target], kind, caseValue));
+            }
 
             if (shape.FallsThrough && block.End < count)
                 edges.Add(new CfgEdge(block.Id, blockByOffset[block.End], EdgeKind.Fallthrough));

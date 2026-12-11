@@ -339,7 +339,8 @@ public class ClassCollectorTests
             Ints: [], Floats: [], Strings: [], Bytes: [],
             Types: [excludedAncestor, gameChild],
             Natives: [], Functions: [], Globals: [], DebugFiles: [],
-            EntryPoint: 0);
+            EntryPoint: 0,
+            Constants: []);
 
         var collector = new ClassCollector(module, new Dictionary<int, int>());
         var mapper = new HaxeTypeMapper(module, collector.CandidateNames, new HashSet<string>());

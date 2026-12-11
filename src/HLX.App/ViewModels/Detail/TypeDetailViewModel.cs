@@ -54,7 +54,7 @@ public sealed class TypeDetailViewModel
 
             case EnumType en:
                 KindLabel = "Enum";
-                Constructs = en.Constructs.Select(c => new EnumConstructItem(c, resolver, navType)).ToList();
+                Constructs = en.Constructs.Select(c => new EnumConstructItem(c, module, resolver, navType)).ToList();
                 break;
 
             case VirtualType vt:

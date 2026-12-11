@@ -43,10 +43,10 @@ internal static class HxEmitter
             sb.Append($"abstract {c.ShortName}(Dynamic) {{\n");
             return;
         }
+
         sb.Append("@:forward\n");
         sb.Append($"abstract {c.ShortName}({c.ParentFullName}) from {c.ParentFullName} to {c.ParentFullName} {{\n");
     }
-
     // Unlike every other accessor here, a constructor has no by-name reflective slot on
     // the type itself - HL's `New` opcode is bare allocation with no constructor
     // reference. Resolution is still live, though: the native side eagerly scans the
@@ -74,6 +74,35 @@ internal static class HxEmitter
         sb.Append($"{indent}    var t = HlxRuntime.resolveType(\"{ownerFullName}\");\n");
         sb.Append($"{indent}    this = HlxRuntime.constructInstanceByName(t, {ctor.Params.Count}, [{argsArray}]);\n");
         sb.Append($"{indent}}}\n\n");
+    }
+
+    // Bytecode v7 names enum constructor parameters; older bytecode has types
+    // only. A name is kept only when it is a legal, unique Haxe identifier, so
+    // generated constructors never collide or fail to parse.
+    private static IReadOnlyList<string> ParameterNames(GameEnumConstructor c)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var names = new List<string>(c.ParamTypes.Count);
+
+        for (int i = 0; i < c.ParamTypes.Count; i++)
+        {
+            string? raw = i < c.ParamNames.Count ? c.ParamNames[i] : null;
+            string name;
+            if (raw is not null && Naming.IsValidPlainIdentifier(raw))
+            {
+                name = raw;
+                while (used.Contains(name)) name += "_";
+            }
+            else
+            {
+                name = $"a{i}";
+                while (used.Contains(name)) name += "_";
+            }
+            used.Add(name);
+            names.Add(name);
+        }
+
+        return names;
     }
 
     // Reflection-accessor wrapper, not a real Haxe `enum`: casting a Dynamic value to
@@ -133,8 +162,9 @@ internal static class HxEmitter
                 // primitives std.Type.createEnum itself uses) - resolveStaticMember/callResolved
                 // is the wrong tool here (that pair is for real HOBJ companion-class statics).
                 // constructEnum goes straight to hlx-boot's own by-name enum allocator instead.
-                var paramList = string.Join(", ", c.ParamTypes.Select((p, i) => $"a{i}:{p.HaxeType}"));
-                var argsForCall = string.Join(", ", Enumerable.Range(0, c.ParamTypes.Count).Select(i => $"a{i}"));
+                var paramNames = ParameterNames(c);
+                var paramList = string.Join(", ", c.ParamTypes.Select((p, i) => $"{paramNames[i]}:{p.HaxeType}"));
+                var argsForCall = string.Join(", ", paramNames);
 
                 var notes = c.ParamTypes.Select((p, i) => (Label: $"arg{i}", p.FallbackReason))
                     .Where(x => x.FallbackReason != null)

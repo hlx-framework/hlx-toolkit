@@ -18,26 +18,59 @@ public sealed class AstBuilder
     private readonly PostDominatorTree _pdoms;
     private readonly LoopForest _loops;
     private readonly IrLowering _lowering;
+    private readonly DefUse _defUse;
     private readonly HashSet<int> _visited = [];
+
+    /// <summary>
+    /// Blocks the structured walk could not reach.
+    /// </summary>
+    /// <remarks>
+    /// Captured here rather than derived from <see cref="_visited"/> afterwards,
+    /// because <see cref="FlattenBlocks"/> marks the blocks it emits. Reading the set
+    /// once the fallback has run reports every block as reached - which is how this
+    /// reported zero missed blocks in a tree with 1,444 of them.
+    /// </remarks>
+    private ImmutableArray<int> _unvisited = ImmutableArray<int>.Empty;
+
+    private ImmutableArray<int> Unvisited => _unvisited;
 
     // Shared break/continue trampoline blocks, keyed so a later path that
     // revisits one re-emits the statement instead of an empty (wrong) block.
     private readonly Dictionary<int, AstStatement> _pureControlBlocks = [];
 
-    private AstBuilder(ControlFlowGraph cfg, DominatorTree doms, PostDominatorTree pdoms, LoopForest loops, IrLowering lowering)
+    private AstBuilder(ControlFlowGraph cfg, DominatorTree doms, PostDominatorTree pdoms, LoopForest loops,
+        IrLowering lowering, DefUse defUse)
     {
         _cfg = cfg;
         _doms = doms;
         _pdoms = pdoms;
         _loops = loops;
         _lowering = lowering;
+        _defUse = defUse;
     }
 
     public static AstBlock StructureFunction(
         ControlFlowGraph cfg, DominatorTree doms, PostDominatorTree pdoms, LoopForest loops, IrLowering lowering)
+        => StructureFunction(cfg, doms, pdoms, loops, lowering, out _);
+
+    /// <summary>
+    /// Structures the function, and reports the blocks the walk could not reach.
+    /// </summary>
+    /// <remarks>
+    /// Those blocks are emitted as a flat label/goto dump, and a commented <c>goto</c>
+    /// is not a jump - so whether they matter depends entirely on whether anything
+    /// outside the dump can still get there. Only the caller can tell, which is why
+    /// this is reported rather than decided here.
+    /// </remarks>
+    public static AstBlock StructureFunction(
+        ControlFlowGraph cfg, DominatorTree doms, PostDominatorTree pdoms, LoopForest loops,
+        IrLowering lowering, out ImmutableArray<int> unvisited)
     {
-        var builder = new AstBuilder(cfg, doms, pdoms, loops, lowering);
-        return builder.Build();
+        var builder = new AstBuilder(cfg, doms, pdoms, loops, lowering,
+            DefUse.Build(cfg.Function));
+        AstBlock ast = builder.Build();
+        unvisited = builder.Unvisited;
+        return ast;
     }
 
     private AstBlock Build()
@@ -47,6 +80,7 @@ public sealed class AstBuilder
         var main = StructureRegion(_cfg.EntryBlockId, null, []);
 
         var leftover = _cfg.Blocks.Select(b => b.Id).Where(id => !_visited.Contains(id)).OrderBy(x => x).ToList();
+        _unvisited = [.. leftover];
         if (leftover.Count == 0) return main;
 
         var statements = new List<AstStatement>(main.Statements)
@@ -341,11 +375,10 @@ public sealed class AstBuilder
     private List<AstStatement> LowerBody(BasicBlock block)
     {
         var statements = new List<AstStatement>();
-        foreach (var instr in block.Instructions)
-        {
-            var stmt = _lowering.Lower(instr);
-            if (stmt is not null) statements.Add(new AstLeaf(stmt));
-        }
+        // LowerSequence, not a bare per-instruction loop: it is where single-use
+        // definitions get folded into their consumer to rebuild expressions.
+        foreach (var stmt in _lowering.LowerSequence(block.Instructions, _defUse))
+            statements.Add(new AstLeaf(stmt));
         return statements;
     }
 

@@ -142,10 +142,13 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:TypeLinkItem}">
-                                        <Button Content="{Binding TypeName}"
-                                                Command="{Binding NavigateCommand}"
-                                                Theme="{StaticResource LinkButton}"
-                                                Margin="0,0,4,0" />
+                                        <StackPanel Orientation="Horizontal" Spacing="2" Margin="0,0,8,0">
+                                            <TextBlock Text="{Binding Name}" Opacity="0.7" />
+                                            <TextBlock Text=":" Opacity="0.4" />
+                                            <Button Content="{Binding TypeName}"
+                                                    Command="{Binding NavigateCommand}"
+                                                    Theme="{StaticResource LinkButton}" />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

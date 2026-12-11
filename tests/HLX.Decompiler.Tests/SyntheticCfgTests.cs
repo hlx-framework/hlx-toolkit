@@ -42,9 +42,9 @@ public class SyntheticCfgTests
             new HlInstruction(HlOpcode.Ret, [0], 2),
             new HlInstruction(HlOpcode.Ret, [1], 3)
         );
-        var fn = new HlFunction(new FunctionType([], 0), 0, [I32, Dyn], instructions, []);
+        var fn = new HlFunction(new FunctionType([], 0), 0, [I32, Dyn], instructions, [], []);
         var module = new HlModule(
-            new HlHeader(5, HlFeatureFlags.None), [0], [], [], [], [], [], [fn], [], [], 0);
+            new HlHeader(5, HlFeatureFlags.None), [0], [], [], [], [], [], [fn], [], [], 0, []);
         return (fn, module);
     }
 

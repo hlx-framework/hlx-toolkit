@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\HLX.Core\HLX.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>0.0.1</Version>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>hlx-domkit-viewer</ToolCommandName>
+    <PackageId>HLX.DomKit.Viewer</PackageId>
+    <Description>Reads a HashLink module that uses heaps' domkit and reports its markup components - the id each class registers under, and the class its factory constructs. Emits neutral TSV; it does not generate any consumer's code.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/hlx-framework/hlx-toolkit</RepositoryUrl>
+  </PropertyGroup>
+
+</Project>

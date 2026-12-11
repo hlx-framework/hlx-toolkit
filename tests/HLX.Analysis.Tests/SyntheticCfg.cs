@@ -7,7 +7,7 @@ namespace HLX.Analysis.Tests;
 // Hand-built CFGs for shapes the fixture may not exercise; instruction content is irrelevant here.
 internal static class SyntheticCfg
 {
-    private static readonly HlFunction DummyFunction = new(new FunctionType([], 0), 0, [], [], []);
+    private static readonly HlFunction DummyFunction = new(new FunctionType([], 0), 0, [], [], [], []);
 
     public static ControlFlowGraph Build(int entry, params (int From, int To, EdgeKind Kind)[] edges)
     {

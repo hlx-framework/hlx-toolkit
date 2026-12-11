@@ -103,6 +103,88 @@ public class ConstructorCollectorTests
         Assert.Equal(100, collector.ConstructorFindexByTypeIndex[1]);
     }
 
+
+    [Fact]
+    public void ConstructorStoringAClassReference_ReportsOnlyThatClass()
+    {
+        // The real domkit shape, verified against the live hlboot.dat (`--dump-ctor ...
+        // domkit.CompButton`): a descriptor never calls `new` on its component, it reads the
+        // component's companion and stores it - `classValue = ui.comp.Button`.
+        //
+        //     [6]  GetGlobal 6, 290 | domkit.$CompElement   <- read as a RECEIVER, for super()
+        //     [9]  GetGlobal 7, 570 | ui.comp.$Button      <- STORED into a field
+        //
+        // Both are GetGlobal of a companion, so only the store distinguishes them. The class's own
+        // name and its whole ancestor chain are excluded too: a subclass stores a reference to its
+        // parent for super(), which is not a thing it constructs.
+        var grandparent = new ObjectType("Grandparent", null, 0, [], [], []);
+        var parent = new ObjectType("Parent", 2, 0, [], [], []);
+        var descriptor = new ObjectType("Descriptor", 3, 0, [], [], []);
+        var parentCompanion = new ObjectType("p.$Parent", null, 0, [], [], []);
+        var productCompanion = new ObjectType("q.$Product", null, 0, [], [], []);
+        var product = new ObjectType("q.Product", null, 0, [], [], []);
+        var module = BuildModule(
+            types:
+            [
+                new PrimitiveType(PrimitiveKind.Void), new PrimitiveType(PrimitiveKind.I32),
+                grandparent, parent, descriptor, parentCompanion, productCompanion,
+            ],
+            functions:
+            [
+                // The descriptor's own constructor, at findex 2.
+                MakeFunction(findex: 2, registers: [descriptor, parentCompanion, productCompanion], instructions:
+                [
+                    // The parent's companion: read as a receiver for super(), never stored.
+                    new HlInstruction(HlOpcode.GetGlobal, [1, 10], 0),
+                    new HlInstruction(HlOpcode.Field, [0, 1, 0], 1),
+                    // The product's companion: stored into a field, so this is the answer.
+                    new HlInstruction(HlOpcode.GetGlobal, [2, 11], 2),
+                    new HlInstruction(HlOpcode.SetThis, [0, 2], 3),
+                ]),
+                // What recovers descriptor's constructor in the first place. This is the shape
+                // domkit actually has: `@:keep static var inst = new domkit.CompButton()` sits on
+                // the COMPANION, not in the constructor, and ConstructorFindexByTypeIndex is keyed
+                // by the class CONSTRUCTED.
+                MakeFunction(findex: 3, registers: [descriptor, new PrimitiveType(PrimitiveKind.Void)], instructions:
+                [
+                    new HlInstruction(HlOpcode.New, [0], 0),
+                    new HlInstruction(HlOpcode.Call1, [1, 2, 0], 1),
+                ]),
+            ]);
+
+        var collector = new ConstructorCollector(module);
+
+        Assert.Equal(1, collector.ClassesResolved);
+    }
+
+    [Fact]
+    public void SelfReferenceInConstructor_IsExcluded()
+    {
+        // A static accessor on the companion mentions the class itself. That is a proto, not the
+        // constructor - and the class is excluded from its own answer regardless, since it is the
+        // descriptor for something else.
+        var descriptor = new ObjectType("Descriptor", null, 0, [], [], []);
+        var selfCompanion = new ObjectType("d.$Descriptor", null, 0, [], [], []);
+        var module = BuildModule(
+            types: [new PrimitiveType(PrimitiveKind.Void), descriptor, selfCompanion, new ObjectType("d.Descriptor", null, 0, [], [], [])],
+            functions:
+            [
+                MakeFunction(findex: 1, registers: [descriptor, selfCompanion, new PrimitiveType(PrimitiveKind.I32), new PrimitiveType(PrimitiveKind.Void)], instructions:
+                [
+                    new HlInstruction(HlOpcode.New, [2], 0),
+                    new HlInstruction(HlOpcode.Call1, [3, 100, 2], 1),
+                    new HlInstruction(HlOpcode.GetGlobal, [1, 10], 2),
+                    new HlInstruction(HlOpcode.SetThis, [0, 1], 3),
+                ]),
+            ]);
+
+        var collector = new ConstructorCollector(module);
+
+        // Nothing to assert beyond it still running: the class is not resolved as its own
+        // constructor, so ClassesResolved stays at zero.
+        Assert.Equal(0, collector.ClassesResolved);
+    }
+
     private static HlInstruction NewInstr(int dst, int offset) =>
         new(HlOpcode.New, [dst], offset);
 
@@ -115,7 +197,8 @@ public class ConstructorCollectorTests
             FunctionIndex: findex,
             Registers: [.. registers],
             Instructions: [.. instructions],
-            DebugInfo: []);
+            DebugInfo: [],
+            Assigns: []);
 
     private static HlModule BuildModule(IEnumerable<HlType> types, IEnumerable<HlFunction> functions) =>
         new(
@@ -129,5 +212,6 @@ public class ConstructorCollectorTests
             Functions: [.. functions],
             Globals: [],
             DebugFiles: [],
-            EntryPoint: 0);
+            EntryPoint: 0,
+            Constants: []);
 }

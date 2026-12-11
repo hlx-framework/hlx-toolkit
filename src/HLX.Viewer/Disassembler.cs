@@ -7,10 +7,10 @@ namespace HLX.Viewer;
 internal sealed class Disassembler
 {
     private readonly HlModule _module;
-    private readonly Dictionary<int, string> _funcNames;
+    private readonly IReadOnlyDictionary<int, string> _funcNames;
     private readonly Dictionary<int, HlNative> _nativeIndex;
 
-    public Disassembler(HlModule module, Dictionary<int, string> funcNames)
+    public Disassembler(HlModule module, IReadOnlyDictionary<int, string> funcNames)
     {
         _module = module;
         _funcNames = funcNames;
@@ -22,6 +22,10 @@ internal sealed class Disassembler
         string label = _funcNames.TryGetValue(fn.FunctionIndex, out var name) ? name : $"fn#{fn.FunctionIndex}";
         w.WriteLine($"fn#{fn.FunctionIndex}  {label}  {FormatFuncType(fn.Type)}");
         w.WriteLine($"  regs: {fn.Registers.Length}   ops: {fn.Instructions.Length}");
+
+        // v7's per-function local name (hl_function_lname); absent before v7.
+        if ((uint)fn.LocalNameIndex < (uint)_module.Strings.Length)
+            w.WriteLine($"  lname: {_module.Strings[fn.LocalNameIndex]}");
 
         if (fn.DebugInfo.Length > 0)
         {

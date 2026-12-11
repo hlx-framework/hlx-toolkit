@@ -31,8 +31,14 @@ public static class ControlFlowClassifier
                 int cnt = ops[1], oi = 2;
                 for (int j = 0; j < cnt && oi < ops.Length; j++)
                     builder.Add((Target(instr, ops[oi++]), EdgeKind.SwitchCase, j));
+
+                // HashLink always stores a default offset, but writes one past the end of the
+                // function when there is no `default:` clause - a sentinel, not a
+                // target. `GraphBuilder` redirects that case to the fallthrough,
+                // because it is the one that knows how long the function is.
                 if (oi < ops.Length)
                     builder.Add((Target(instr, ops[oi]), EdgeKind.SwitchDefault, null));
+
                 return new InstructionShape(false, builder.ToImmutable());
             }
 

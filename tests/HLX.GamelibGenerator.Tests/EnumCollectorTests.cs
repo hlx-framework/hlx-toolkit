@@ -80,6 +80,33 @@ public class EnumCollectorTests
     }
 
     [Fact]
+    public void BytecodeV7ParamNames_AreCarriedIntoGameEnum()
+    {
+        var types = new List<HlType>
+        {
+            new PrimitiveType(PrimitiveKind.I32),                       // 0: Int
+            new EnumType("pkg.Color", 0,
+            [
+                new HlEnumConstruct("Rgb", [0, 0]) { ParamNames = [2, 3] },  // hue, sat
+            ]),                                                          // 1
+        };
+        var module = new HlModule(
+            new HlHeader(7, HlFeatureFlags.None),
+            Ints: [], Floats: [],
+            Strings: ["pkg.Color", "Rgb", "hue", "sat"],
+            Bytes: [], Types: [.. types], Natives: [], Functions: [], Globals: [], DebugFiles: [],
+            EntryPoint: 0, Constants: []);
+
+        var enums = new EnumCollector(module);
+        var mapper = new HaxeTypeMapper(module, new HashSet<string>(), enums.CandidateNames.ToHashSet());
+        enums.CollectAll(mapper);
+
+        var c = enums.Enums.Single(e => e.FullName == "pkg.Color").Constructors.Single();
+        Assert.Equal(["hue", "sat"], c.ParamNames);
+        Assert.Equal(["Int", "Int"], c.ParamTypes.Select(p => p.HaxeType));
+    }
+
+    [Fact]
     public void CandidateNames_IncludeBothFixtureEnums_ExcludeStdlibEnums()
     {
         var names = Fixture.Get().Enums.CandidateNames;

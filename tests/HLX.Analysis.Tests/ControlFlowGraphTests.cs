@@ -52,8 +52,67 @@ public class ControlFlowGraphTests
         }
     }
 
-    [Fact]
-    public void Build_TerminatorEdgeCountMatchesOpcodeShape()
+    /// <summary>
+/// A switch always has a default edge, even when the bytecode stores none.
+/// </summary>
+/// <remarks>
+/// HashLink always stores a default offset and writes one past the end of the
+/// function when the source had no <c>default:</c> clause. That sentinel used to be
+/// dropped as out of range, taking the fallthrough edge with it — and the
+/// fallthrough is real code, because the runtime takes it for any value outside the
+/// case table.
+/// <para>
+/// <c>Const.get</c> switches on an enum read out of a data file and throws
+/// <c>"Invalid constant value: "</c> for anything unrecognised. Losing that edge
+/// left the throw block with no predecessor, the structurer never visited it, and
+/// the whole tail was dumped as commented-out <c>goto</c>s. Haxe has no
+/// <c>goto</c>, so they print as comments and the jump vanishes: the emitted code ran
+/// <c>tmp9 = id</c> unconditionally, where the bytecode branches on
+/// <c>id != null</c>.
+/// </para>
+/// <para>
+/// 74 blocks across 206 files recovered. 1,861 orphan blocks remain for other
+/// reasons — the full invariant is worth stating, but it does not hold yet and
+/// pretending otherwise would make this test lie.
+/// </para>
+/// </remarks>
+[Fact]
+public void EverySwitch_HasADefaultEdgeToARealBlock()
+{
+    string? path = RecoveredConstantTests.GameModulePathForTests();
+    if (path is null) return;   // the author's own build; absent in a clean checkout
+
+    HlModule module;
+    using (var fs = File.OpenRead(path)) module = HlReader.Read(fs);
+
+    var missing = new List<string>();
+    foreach (HlFunction fn in module.Functions)
+    {
+        if (fn.Instructions.IsEmpty) continue;
+        ControlFlowGraph cfg = GraphBuilder.Build(fn);
+
+        foreach (BasicBlock block in cfg.Blocks)
+        {
+            if (block.Instructions[^1].Opcode != HlOpcode.Switch) continue;
+
+            bool hasDefault = cfg.Successors(block.Id)
+                .Any(e => e.Kind == EdgeKind.SwitchDefault
+                          && e.ToBlock >= 0 && e.ToBlock < cfg.Blocks.Length);
+
+            // A switch that ends the function has nothing to fall through to, and
+            // that is the one case where no default edge is correct.
+            if (block.End >= fn.Instructions.Length) continue;
+
+            if (!hasDefault)
+                missing.Add($"fn#{fn.FunctionIndex} block {block.Id} at offset {block.Start}");
+        }
+    }
+
+    Assert.Empty(missing);
+}
+
+[Fact]
+public void Build_TerminatorEdgeCountMatchesOpcodeShape()
     {
         var m = LoadFixture();
         foreach (var fn in m.Functions)

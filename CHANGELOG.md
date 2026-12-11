@@ -20,6 +20,17 @@ independently.
 
 ### [Unreleased]
 
+### [0.0.3] - 2026-12-11
+
+Support HashLink bytecode v7
+
+- `HLX.Core` now models and fully round-trips bytecode v7: the header's `file_size`
+  and 16-byte `build_id`, enum constructor parameter names (`pnames`) and per-function
+  local names (`lnames`) are retained instead of skipped. v7 files previously parsed
+  but could not be re-emitted, because the writer did not know about those fields
+- Enum details show v7's constructor parameter names alongside their types, and
+  function details show the function's v7 local name when it has one
+
 ### [0.0.2] - 2026-09-13
 
 Support HashLink 2.0 bytecode (version 6) alongside the existing 1.16 (version 4) support
@@ -38,6 +49,35 @@ Support HashLink 2.0 bytecode (version 6) alongside the existing 1.16 (version 4
 
 ### [Unreleased]
 
+### [0.0.3] - 2026-12-11
+
+Support HashLink bytecode v7
+
+- `HLX.Core` now models and fully round-trips bytecode v7 (header `file_size`/`build_id`,
+  enum constructor parameter names, per-function local names), so a v7 `hlboot.dat`
+  reads and re-emits byte-for-byte instead of being parsed with those fields discarded
+- `summary` prints the v7 header's file size and build id, `class <enum>` lists
+  constructor parameter names, and `disasm` shows a function's v7 local name
+
+- Added a `stubs <prefix> [maxOps] [all]` subcommand. A shipped game build keeps unreferenced code
+  compiled in, and `funcs` gives no way to distinguish a stripped-down body from real logic - both
+  are just names in a list. `stubs` ranks the functions sharing a name prefix by instruction count,
+  lists everything at or under `maxOps` (default 4), and reports the ratio; `all` lists the whole
+  prefix by size instead. This is how the Farever client's server code was found to still be present
+  but unreferenced - `Server::startInstance` is 2 ops, while `Server::start` and
+  `Server::initLocal` have no callers at all
+- Added a `decompile <findex>` subcommand, mirroring the existing `disasm` one. It runs the
+  `GraphBuilder` -> `DominatorTree` -> `PostDominatorTree` -> `LoopForest` -> `IrLowering` ->
+  `AstBuilder` -> `HaxePrinter` pipeline that `HLX.App` uses for its decompiled view, and prints
+  a `// <Type>::<name>  fn#<N>  <signature>` header followed by the pseudocode. `HLX.Viewer` now
+  references `HLX.Decompiler`, which transitively pulls in `HLX.Analysis`
+- `funcs` now reports static members. Statics live on the companion type as `bindings` rather
+  than `protos`, so the previous instance-proto-only walk never surfaced them - `getMPManConfig`,
+  `startInstance` and `startGameServer` were all invisible. Companion names are mapped back to
+  their owner (`lib.$Network` -> `lib.Network`, `mpman._UserID.$UserID_Impl_` -> `mpman._UserID`),
+  and the flattened binding field index is offset by the ancestor field count to recover the real
+  member name
+
 ### [0.0.2] - 2026-09-13
 
 Support HashLink 2.0 bytecode (version 6) alongside the existing 1.16 (version 4) support
@@ -54,6 +94,34 @@ Support HashLink 2.0 bytecode (version 6) alongside the existing 1.16 (version 4
 ## HLX.GamelibGenerator
 
 ### [Unreleased]
+
+### [0.0.6] - 2026-12-11
+
+Support HashLink bytecode v7
+
+- Enum constructor parameters now use the names v7 stores in the bytecode
+  (`Player(uid:String, uname:String)` instead of `Player(a0:String, a1:String)`), falling
+  back to positional names on older bytecode or when a stored name is missing, invalid or
+  duplicated. `HLX.Core` also round-trips v7 fully now, so the generator runs unchanged
+  against a v7 `hlboot.dat`
+
+Generate wrappers for Haxe abstracts/typedefs over a primitive, whose statics were previously
+unreachable
+
+- A Haxe abstract over a primitive has no runtime class of its own. The compiler emits it as
+  `<pkg>._<Name>.<Name>_Impl_` (instance shell) plus a `<pkg>._<Name>.$<Name>_Impl_` companion
+  holding the statics. Both are dropped as compiler-private by `Naming.HasUnreferenceableSegment`,
+  so a type like `mpman.UserID` had no wrapper at all and its statics were only reachable via
+  hand-written `HlxRuntime.resolveType`/`resolveStaticMember` calls
+- `ClassCollector.TryGetAbstractPublicName` now recognises that shape and emits a wrapper under
+  the public name (`mpman/UserID.hx`), with `RuntimeTypeName` pointed at the `_Impl_` shell so
+  `HlxRuntime.resolveType` still resolves against the real type - the same split the std wrapper
+  rename step already uses. On this `hlboot.dat` that is 33 new files, including
+  `mpman/UserID.hx`, `hxbit/MapProxy.hx`, `h3d/Matrix.hx` and `shiro/physics/math/Vec3.hx`
+- Std namespaces (`haxe.`/`hl.`/`sys.`) are skipped: a wrapper emitted at the type's own path
+  (`hl/Bytes.hx`) would sit on the mod's classpath ahead of the real `hl.Bytes` and shadow it, and
+  the std pipeline already owns those names via `StdWrapperClassifier`
+- The change is purely additive - every previously generated file is byte-identical
 
 ### [0.0.5] - 2026-09-13
 

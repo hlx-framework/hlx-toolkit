@@ -6,6 +6,8 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
     public string Signature { get; }
     public int FunctionFIndex { get; }
     public string? SourceFile { get; }
+    // v7's per-function local name; null on older bytecode or when unnamed.
+    public string? LocalName { get; }
     public IReadOnlyList<RegisterViewModel> Registers { get; }
     public IReadOnlyList<InstructionLineViewModel> Instructions { get; }
     public IReadOnlyList<CallerItem> Callers { get; }
@@ -28,7 +30,8 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
         var doms = DominatorTree.Compute(cfg);
         var pdoms = PostDominatorTree.Compute(cfg);
         var loops = LoopForest.Build(cfg, doms);
-        var lowering = new IrLowering(fn, module, funcNames);
+        var lowering = new IrLowering(
+            fn, module, funcNames, VariableNames.Build(fn, module), GlobalNames.Build(module));
         var ast = AstBuilder.StructureFunction(cfg, doms, pdoms, loops, lowering);
 
         return HaxePrinter.Print(ast)
@@ -48,6 +51,7 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
         string signature,
         int findex,
         string? sourceFile,
+        string? localName,
         IReadOnlyList<RegisterViewModel> registers,
         IReadOnlyList<InstructionLineViewModel> instructions,
         IReadOnlyList<CallerItem> callers,
@@ -59,6 +63,7 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
         Signature = signature;
         FunctionFIndex = findex;
         SourceFile = sourceFile;
+        LocalName = localName;
         Registers = registers;
         Instructions = instructions;
         Callers = callers;
@@ -78,8 +83,8 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
         foreach (var f in module.Functions)
             if (f.FunctionIndex == findex) { fn = f; break; }
         if (fn == null)
-            return new FunctionDetailViewModel($"fn#{findex}", "?", findex, null, [], [], [],
-                new HlFunction(new FunctionType([], 0), findex, [], [], []), module, funcNames);
+            return new FunctionDetailViewModel($"fn#{findex}", "?", findex, null, null, [], [], [],
+                new HlFunction(new FunctionType([], 0), findex, [], [], [], []), module, funcNames);
         var resolver = analysis.TypeNames;
 
         string name = funcNames.TryGetValue(findex, out var n) ? n : $"fn#{findex}";
@@ -109,8 +114,12 @@ public sealed partial class FunctionDetailViewModel : ObservableObject
             })
             .ToList();
 
-        return new FunctionDetailViewModel(name, signature, findex, sourceFile, registers, instructions, callers,
-            fn, module, funcNames);
+        string? localName = (uint)fn.LocalNameIndex < (uint)module.Strings.Length
+            ? module.Strings[fn.LocalNameIndex]
+            : null;
+
+        return new FunctionDetailViewModel(name, signature, findex, sourceFile, localName,
+            registers, instructions, callers, fn, module, funcNames);
     }
 
     private static IReadOnlyList<InstructionLineViewModel> BuildInstructions(

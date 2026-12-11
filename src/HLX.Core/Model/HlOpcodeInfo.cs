@@ -8,6 +8,39 @@ public static class HlOpcodeInfo
     public static ImmutableArray<HlOperandKind> Operands(HlOpcode op)
         => (int)op < _entries.Length ? _entries[(int)op].Operands : ImmutableArray<HlOperandKind>.Empty;
 
+    /// <summary>
+    /// True when operand 0 of <paramref name="op"/> is a register the instruction
+    /// <em>defines</em>. False both for opcodes that define nothing and for the ones
+    /// whose operand 0 is a target or an in-place operand - SetField and DynSet take
+    /// the object first, Incr/Decr/NullCheck read-modify-write, Setref and the Set*
+    /// stores take the destination first. Anything that walks the code backwards
+    /// looking for the instruction that defined a register needs this, and getting it
+    /// wrong silently mis-attributes names.
+    /// </summary>
+    /// <remarks>
+    /// Spelled as the defining ranges rather than the exceptions, because the
+    /// exceptions are the larger and more error-prone list: the gaps below are
+    /// Incr/Decr (22-23), SetGlobal (37), SetField (39), SetThis (41), DynSet (43),
+    /// the jumps and the remaining control flow (44-73), the Set* stores (78-81),
+    /// Setref (89), SetEnumField (94), Assert/Nop/Prefetch/Asm/Catch (95, 98-101).
+    /// </remarks>
+    public static bool DefinesOperand0(HlOpcode op)
+    {
+        int i = (int)op;
+        return i switch
+        {
+            >= 0 and <= 21 => true,     // moves, constants, arithmetic, Neg, Not
+            >= 24 and <= 36 => true,    // every call form, closures, GetGlobal
+            38 or 40 or 42 => true,     // Field, GetThis, DynGet
+            >= 59 and <= 65 => true,    // the cast opcodes
+            >= 74 and <= 77 => true,    // GetI8/GetI16/GetMem/GetArray
+            >= 82 and <= 88 => true,    // New, ArraySize, Type, GetType, GetTID, Ref, Unref
+            >= 90 and <= 93 => true,    // MakeEnum, EnumAlloc, EnumIndex, EnumField
+            >= 96 and <= 97 => true,    // RefData, RefOffset
+            _ => false,
+        };
+    }
+
     private const HlOperandKind R   = HlOperandKind.Register;
     private const HlOperandKind I   = HlOperandKind.IntConst;
     private const HlOperandKind FL  = HlOperandKind.FloatConst;

@@ -228,6 +228,38 @@ public class AppTests
         return d;
     }
 
+    [Fact]
+    public void EnumConstructItem_UsesV7ParamNames()
+    {
+        var module = new HlModule(
+            new HlHeader(7, HlFeatureFlags.None), [], [], ["E", "Ctor", "value"], [],
+            [new PrimitiveType(PrimitiveKind.I32)], [], [], [], [], 0, []);
+
+        var item = new EnumConstructItem(
+            new HlEnumConstruct("Ctor", [0]) { ParamNames = [2] },
+            module, new HLX.Analysis.TypeNameResolver(module), _ => { });
+
+        var p = Assert.Single(item.ParamTypes);
+        Assert.Equal("value", p.Name);
+        Assert.Equal("i32", p.TypeName);
+    }
+
+    [Fact]
+    public void FunctionDetailViewModel_ExposesV7LocalName()
+    {
+        var type = new FunctionType([], 0);
+        var fn = new HlFunction(type, 0, [], [], [], []) { LocalNameIndex = 0 };
+        var module = new HlModule(
+            new HlHeader(7, HlFeatureFlags.None), [], [], ["myLocal"], [],
+            [type], [], [fn], [], [], 0, []);
+        var analysis = HLX.Analysis.AnalysisResult.Build(module);
+
+        var vm = FunctionDetailViewModel.Create(
+            0, module, analysis, new Dictionary<int, string>(), new NullNavigationService());
+
+        Assert.Equal("myLocal", vm.LocalName);
+    }
+
     private sealed class NullNavigationService : INavigationService
     {
         public void NavigateToType(int typeIndex) { }

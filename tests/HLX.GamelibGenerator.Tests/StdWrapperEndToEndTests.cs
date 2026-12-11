@@ -13,7 +13,8 @@ public class StdWrapperEndToEndTests
         Ints: [], Floats: [], Strings: [], Bytes: [],
         Types: [.. types],
         Natives: [], Functions: [], Globals: [], DebugFiles: [],
-        EntryPoint: 0);
+        EntryPoint: 0,
+        Constants: []);
 
     // Mirrors Program.cs's own sequencing: classify -> build shared mapper off the union
     // of ordinary + std candidates -> CollectAll -> rename std wrapper candidates' output path.

@@ -2,21 +2,22 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HLX.Core\HLX.Core.csproj" />
+    <ProjectReference Include="..\HLX.Decompiler\HLX.Decompiler.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.0.2</Version>
+    <Version>0.0.3</Version>
   </PropertyGroup>
 
   <PropertyGroup>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>hlx-viewer</ToolCommandName>
     <PackageId>HLX.Viewer</PackageId>
-    <Description>Scriptable CLI inspector for HashLink (.hl/hlboot.dat) bytecode - dumps types, functions, and disassembly from a parsed HlModule.</Description>
+    <Description>Scriptable CLI inspector for HashLink (.hl/hlboot.dat) bytecode - dumps types, functions, disassembly, and decompiled pseudocode from a parsed HlModule.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/hlx-framework/hlx-toolkit</RepositoryUrl>
   </PropertyGroup>

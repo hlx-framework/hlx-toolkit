@@ -2,3 +2,8 @@
 **/bin/
 **/obj/
 *.user
+
+# Census output. The type list is derived from the tree and the error corpus is
+# ~8.6 MB of compiler diagnostics - neither belongs in the history, and the tools
+# that produce them live beside this line in .tools/.
+.tools/census/out/

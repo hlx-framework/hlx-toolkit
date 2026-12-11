@@ -86,6 +86,7 @@ internal sealed class GameClass
     // type/name", cascading into a null-access crash). Null means "same as FullName".
     public string? RuntimeTypeName;
 
+
     public string ShortName => Naming.ShortName(FullName);
     public string Package => Naming.PackageOf(FullName);
 }
@@ -97,6 +98,9 @@ internal sealed class GameEnumConstructor
     public required string Name;
     public required int Index;
     public required IReadOnlyList<MappedType> ParamTypes;
+    // Bytecode v7 names each parameter; null per entry when unnamed or on older
+    // bytecode (the emitter then falls back to a positional name).
+    public IReadOnlyList<string?> ParamNames = [];
 }
 
 internal sealed class GameEnum

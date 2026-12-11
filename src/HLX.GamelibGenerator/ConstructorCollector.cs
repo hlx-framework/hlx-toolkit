@@ -20,8 +20,10 @@ internal sealed class ConstructorCollector
 
     public ConstructorCollector(HlModule module)
     {
-        // Reference equality is correct here (and cheaper than ObjectType's structural
-        // equality): a register's declared type IS module.Types[idx], the same instance.
+        // Reference identity, deliberately. A register's declared type IS the
+        // module.Types entry it was indexed from, and that table can hold two
+        // structurally identical entries - resolving an index needs the instance,
+        // not the shape, or a register lands on the wrong type.
         var typeIndexByInstance = new Dictionary<HlType, int>(ReferenceEqualityComparer.Instance);
         for (int i = 0; i < module.Types.Length; i++)
             if (module.Types[i] is ObjectType) typeIndexByInstance[module.Types[i]] = i;

@@ -21,7 +21,8 @@ public class HaxeTypeMapperTests
             Functions: [],
             Globals: [],
             DebugFiles: [],
-            EntryPoint: 0);
+            EntryPoint: 0,
+            Constants: []);
         return new HaxeTypeMapper(module, includedClasses ?? new HashSet<string>(), includedEnums ?? new HashSet<string>());
     }
 

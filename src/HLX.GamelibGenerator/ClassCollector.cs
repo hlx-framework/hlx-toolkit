@@ -23,6 +23,15 @@ internal sealed class ClassCollector
     // which renames each one's FullName to "hlx.std.<real name>" after CollectAll).
     public HashSet<string> StdWrapperCandidateNames { get; } = [];
 
+    // Haxe abstracts/typedefs over a primitive have no runtime class of their own - the
+    // compiler emits them as "<pkg>._<Name>.<Name>_Impl_" (instance) plus a
+    // "<pkg>._<Name>.$<Name>_Impl_" companion holding the statics, both of which
+    // Naming.HasUnreferenceableSegment drops as compiler-private. Their statics are then
+    // unreachable from any wrapper (mpman.UserID.fromPlatform, hxbit.MapProxy.<...>, ...).
+    // Keyed by the PUBLIC name the wrapper is emitted under; value is the _Impl_ instance
+    // type HlxRuntime.resolveType must resolve against at runtime.
+    public Dictionary<string, string> AbstractCandidateNames { get; } = [];
+
     public int TotalObjectTypes;
     public int CompanionTypes;
     public int ExcludedByNamespace;
@@ -61,6 +70,14 @@ internal sealed class ClassCollector
     // in (and, for std, that the companion's own static members can also justify a wrap).
     private void ClassifyCandidate(string name, int idx)
     {
+        // An abstract's _Impl_ shell is compiler-private by name, but the PUBLIC type it
+        // implements is not - check before the unreferenceable test drops it.
+        if (TryGetAbstractPublicName(name, out var publicName) && !AbstractCandidateNames.ContainsKey(publicName))
+        {
+            AbstractCandidateNames[publicName] = name;
+            return;
+        }
+
         if (Naming.HasUnreferenceableSegment(name)) { ExcludedUnreferenceable++; return; }
         if (!Naming.LooksLikeValidHaxeTypePath(name)) { ExcludedInvalidIdentifier++; return; }
         if (!Naming.IsReasonableLength(name)) { ExcludedTooLong++; return; }
@@ -89,6 +106,35 @@ internal sealed class ClassCollector
     private static string CompanionNameOf(string name) =>
         Naming.PackageOf(name) is "" ? "$" + name : Naming.PackageOf(name) + ".$" + Naming.ShortName(name);
 
+    // "<pkg>._<Name>.<Name>_Impl_" is the instance shell of Haxe abstract "<pkg>.<Name>".
+    // Requires the companion "<pkg>._<Name>.$<Name>_Impl_" to actually exist, so an
+    // unrelated type that merely happens to end in _Impl_ is not mistaken for one.
+    private bool TryGetAbstractPublicName(string name, out string publicName)
+    {
+        publicName = "";
+        var shortName = Naming.ShortName(name);
+        if (!shortName.EndsWith("_Impl_", StringComparison.Ordinal)) return false;
+        var bare = shortName[..^"_Impl_".Length];
+
+        // The instance shell sits inside the abstract's own private module: "<pkg>._<Name>".
+        var owner = Naming.PackageOf(name);
+        if (!owner.EndsWith("._" + bare, StringComparison.Ordinal)) return false;
+        var pkg = owner[..^(bare.Length + 2)];
+
+        if (!_objectTypeIndexByName.TryGetValue($"{owner}.${shortName}", out var companionIdx)
+            || _module.Types[companionIdx] is not ObjectType companion
+            || companion.Bindings.Length == 0) return false;
+
+        publicName = pkg.Length > 0 ? $"{pkg}.{bare}" : bare;
+
+        // A wrapper emitted at a std namespace's own path (hl/Bytes.hx) would sit on the
+        // classpath ahead of the real hl.Bytes and shadow it for every mod. The std
+        // pipeline owns those names and decides reachability via StdWrapperClassifier.
+        if (Naming.IsStdNamespace(publicName)) return false;
+
+        return true;
+    }
+
     private ObjectType? LookupCompanion(string name) =>
         _objectTypeIndexByName.TryGetValue(CompanionNameOf(name), out var idx) && _module.Types[idx] is ObjectType companion
             ? companion
@@ -107,11 +153,29 @@ internal sealed class ClassCollector
             var o = (ObjectType)_module.Types[idx];
             Classes.Add(BuildClass(name, idx, o));
         }
+
+        // Abstract wrappers are emitted under the PUBLIC name so mods import them like any
+        // other type, while resolveType targets the _Impl_ shell (same split the std
+        // wrapper rename step uses - see GameClass.RuntimeTypeName).
+        foreach (var (publicName, implName) in AbstractCandidateNames.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            var idx = _objectTypeIndexByName[implName];
+            var impl = (ObjectType)_module.Types[idx];
+            var companionName = $"{Naming.PackageOf(implName)}.${Naming.ShortName(implName)}";
+            var companion = _objectTypeIndexByName.TryGetValue(companionName, out var cIdx) && _module.Types[cIdx] is ObjectType c
+                ? c
+                : null;
+            var gc = BuildClass(publicName, idx, impl, companion);
+            gc.RuntimeTypeName = implName;
+            Classes.Add(gc);
+        }
     }
 
-    private GameClass BuildClass(string name, int idx, ObjectType o)
+
+    private GameClass BuildClass(string name, int idx, ObjectType o, ObjectType? companionOverride = null)
     {
         var gc = new GameClass { FullName = name, TypeIndex = idx, ParentFullName = ResolveGeneratedParent(o) };
+
         // Shared between instance and static members: Haxe has one class namespace
         // for both.
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
@@ -153,7 +217,7 @@ internal sealed class ClassCollector
         }
 
         // Static members live on a "$ClassName" companion type.
-        if (LookupCompanion(name) is { } companion)
+        if ((companionOverride ?? LookupCompanion(name)) is { } companion)
         {
             CollectStaticMembers(companion, gc, usedNames);
         }

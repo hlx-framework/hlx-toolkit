@@ -5,6 +5,7 @@
     <Project Path="src/HLX.Decompiler/HLX.Decompiler.csproj" />
     <Project Path="src/HLX.App/HLX.App.csproj" />
     <Project Path="src/HLX.Viewer/HLX.Viewer.csproj" />
+    <Project Path="src/HLX.DomKit.Viewer/HLX.DomKit.Viewer.csproj" />
     <Project Path="src/HLX.GamelibGenerator/HLX.GamelibGenerator.csproj" />
   </Folder>
   <Folder Name="/tests/">

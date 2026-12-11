@@ -1,5 +1,6 @@
 using System.IO;
 using HLX.App.ViewModels.Detail;
+using HLX.Core.Analysis;
 using HLX.Core.IO;
 
 namespace HLX.App.ViewModels;
@@ -100,14 +101,18 @@ public partial class MainWindowViewModel : ObservableObject, INavigationService
     {
         foreach (var fn in module.Functions)
             _functionByFIndex[fn.FunctionIndex] = fn;
+
+        // ModuleNames covers protos, companion bindings (which is where String's
+        // operators and every static live) and natives; a protos-only walk missed all
+        // of those and left them showing as bare fn#N.
+        foreach (var (findex, name) in new ModuleNames(module).FunctionNames)
+            _funcNames[findex] = name;
+
         for (int i = 0; i < module.Types.Length; i++)
         {
             if (module.Types[i] is not ObjectType type) continue;
             foreach (var proto in type.Protos)
-            {
-                _funcNames.TryAdd(proto.FunctionIndex, $"{type.Name}::{proto.Name}");
                 _protoFIndexToTypeIndex.TryAdd(proto.FunctionIndex, i);
-            }
         }
     }
 

@@ -14,6 +14,9 @@
                        Opacity="0.7" />
             <TextBlock Text="{Binding SourceFile}" IsVisible="{Binding SourceFile, Converter={x:Static ObjectConverters.IsNotNull}}"
                        Opacity="0.5" FontSize="11" />
+            <TextBlock Text="{Binding LocalName, StringFormat='local name: {0}'}"
+                       IsVisible="{Binding LocalName, Converter={x:Static ObjectConverters.IsNotNull}}"
+                       Opacity="0.5" FontSize="11" />
         </StackPanel>
 
         <!-- Registers -->

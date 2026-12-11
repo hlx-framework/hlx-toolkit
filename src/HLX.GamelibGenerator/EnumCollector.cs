@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using HLX.Core;
 
 namespace HLX.GamelibGenerator;
@@ -73,18 +74,30 @@ internal sealed class EnumCollector
         {
             var idx = _enumTypeIndexByName[name];
             var e = (EnumType)_module.Types[idx];
-            Enums.Add(BuildEnum(mapper, name, idx, e));
+            Enums.Add(BuildEnum(mapper, name, idx, e, _module.Strings));
         }
     }
 
-    private static GameEnum BuildEnum(HaxeTypeMapper mapper, string name, int idx, EnumType e)
+    private static GameEnum BuildEnum(
+        HaxeTypeMapper mapper, string name, int idx, EnumType e, ImmutableArray<string> strings)
     {
         var ge = new GameEnum { FullName = name, TypeIndex = idx };
         for (int i = 0; i < e.Constructs.Length; i++)
         {
             var c = e.Constructs[i];
             var paramTypes = c.ParamTypes.Select(mapper.Map).ToList();
-            ge.Constructors.Add(new GameEnumConstructor { Name = c.Name, Index = i, ParamTypes = paramTypes });
+            var paramNames = c.ParamTypes.Select((_, j) =>
+            {
+                int ni = j < c.ParamNames.Length ? c.ParamNames[j] : -1;
+                return (uint)ni < (uint)strings.Length ? strings[ni] : null;
+            }).ToList();
+            ge.Constructors.Add(new GameEnumConstructor
+            {
+                Name = c.Name,
+                Index = i,
+                ParamTypes = paramTypes,
+                ParamNames = paramNames,
+            });
         }
         return ge;
     }

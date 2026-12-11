@@ -16,22 +16,7 @@ public static class HlReader
 
 internal sealed class HlBinaryReader(Stream stream)
 {
-    // Fixed operand count per opcode, in HlOpcode order; -1 = variable-arity.
-    private static readonly int[] _opNargs =
-    [
-        2, 2, 2, 2, 2, 2, 1, 3, 3, 3,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-        2, 2, 1, 1, 2, 3, 4, 5, 6, -1,
-        -1, -1, -1, 2, 3, 3, 2, 2, 3, 3,
-        2, 2, 3, 3, 2, 2, 2, 2, 3, 3,
-        3, 3, 3, 3, 3, 3, 3, 3, 1, 2,
-        2, 2, 2, 2, 2, 2, 0, 1, 1, 1,
-        -1, 1, 2, 1, 3, 3, 3, 3, 3, 3,
-        3, 3, 1, 2, 2, 2, 2, 2, 2, 2,
-        -1, 2, 2, 4, 3, 0, 2, 3, 0, 3,
-        3, 1,
-    ];
-
+    internal int Version { get; private set; }
     internal byte ReadByte()
     {
         int b = stream.ReadByte();
@@ -104,8 +89,25 @@ internal sealed class HlBinaryReader(Stream stream)
             throw new InvalidDataException("Not a HashLink bytecode file (bad magic).");
 
         int version = ReadByte();
-        if (version < 2 || version > 6)
-            throw new InvalidDataException($"Unsupported bytecode version {version} (supported: 2–6).");
+        if (version < 2 || version > 7)
+            throw new InvalidDataException($"Unsupported bytecode version {version} (supported: 2–7).");
+
+        Version = version;
+
+        // v7 adds file_size (i32) + build_id[16] after version byte.
+        int fileSize = 0;
+        ImmutableArray<byte> buildId = ImmutableArray<byte>.Empty;
+        if (version >= 7)
+        {
+            fileSize = ReadI32();
+            if (stream.CanSeek && fileSize != stream.Length)
+                throw new InvalidDataException(
+                    $"Truncated bytecode: header says {fileSize} bytes but the stream is {stream.Length}.");
+
+            var id = new byte[16];
+            stream.ReadExactly(id);
+            buildId = [..id];
+        }
 
         int flags      = ReadUIndex();
         int nints      = ReadUIndex();
@@ -120,7 +122,12 @@ internal sealed class HlBinaryReader(Stream stream)
         int entrypoint = ReadUIndex();
 
         bool hasDebug = (flags & 1) != 0;
-        var header = new HlHeader(version, hasDebug ? HlFeatureFlags.HasDebugInfo : HlFeatureFlags.None);
+        var header = new HlHeader(version, hasDebug ? HlFeatureFlags.HasDebugInfo : HlFeatureFlags.None)
+        {
+            RawFlags = flags,
+            FileSize = fileSize,
+            BuildId = buildId,
+        };
 
         var ints = new int[nints];
         for (int i = 0; i < nints; i++) ints[i] = ReadI32();
@@ -176,12 +183,15 @@ internal sealed class HlBinaryReader(Stream stream)
         for (int i = 0; i < nfunctions; i++)
             functions[i] = ReadFunction(types, hasDebug, version);
 
-        // Constants table (v4+): bookkeeping only, not modeled.
+        // Constants table (v4+): collector bookkeeping, carried for round-tripping.
+        var constants = new HlConstant[nconstants];
         for (int i = 0; i < nconstants; i++)
         {
-            ReadUIndex();
+            int global = ReadUIndex();
             int nfields = ReadUIndex();
-            for (int j = 0; j < nfields; j++) ReadUIndex();
+            var fieldTypes = new int[nfields];
+            for (int j = 0; j < nfields; j++) fieldTypes[j] = ReadUIndex();
+            constants[i] = new HlConstant(global, [.. fieldTypes]);
         }
 
         return new HlModule(
@@ -190,7 +200,8 @@ internal sealed class HlBinaryReader(Stream stream)
             bytesPool,
             [..types], [..natives], [..functions],
             [..globals], [..debugFiles],
-            entrypoint);
+            entrypoint,
+            [..constants]);
     }
 
     private HlType ReadType(string[] strings)
@@ -211,7 +222,7 @@ internal sealed class HlBinaryReader(Stream stream)
 
             17 => new AbstractType(strings[ReadUIndex()]),
 
-            18 => ReadEnumType(strings),
+            18 => ReadEnumType(strings, Version),
 
             14 => new ReferenceType(ReferenceKind.Ref,    ReadUIndex()),
             19 => new ReferenceType(ReferenceKind.Null,   ReadUIndex()),
@@ -265,7 +276,7 @@ internal sealed class HlBinaryReader(Stream stream)
         return new VirtualType([..fields]);
     }
 
-    private EnumType ReadEnumType(string[] strings)
+    private EnumType ReadEnumType(string[] strings, int version)
     {
         string name    = strings[ReadUIndex()];
         int    global  = ReadUIndex();
@@ -278,7 +289,21 @@ internal sealed class HlBinaryReader(Stream stream)
             int    nparams = ReadUIndex();
             var    ps      = new int[nparams];
             for (int j = 0; j < nparams; j++) ps[j] = ReadUIndex();
-            constructs[i] = new HlEnumConstruct(cname, [..ps]);
+
+            // v7: pnames - one 1-based string index per param (0 = unnamed).
+            var pnames = ImmutableArray<int>.Empty;
+            if (version >= 7 && nparams > 0)
+            {
+                var names = new int[nparams];
+                for (int j = 0; j < nparams; j++)
+                {
+                    int k = ReadUIndex();
+                    names[j] = k > 0 ? k - 1 : -1;
+                }
+                pnames = [..names];
+            }
+
+            constructs[i] = new HlEnumConstruct(cname, [..ps]) { ParamNames = pnames };
         }
         return new EnumType(name, global, [..constructs]);
     }
@@ -312,24 +337,40 @@ internal sealed class HlBinaryReader(Stream stream)
         var ops = new HlInstruction[nops];
         for (int i = 0; i < nops; i++) ops[i] = ReadInstruction(i);
 
+        // v7: per-function lname - one 1-based string index (0 = none).
+        int localName = -1;
+        if (version >= 7)
+        {
+            int k = ReadUIndex();
+            localName = k > 0 ? k - 1 : -1;
+        }
+
         ImmutableArray<HlDebugInfo> debugInfo = [];
+        ImmutableArray<HlAssign> assigns = [];
         if (hasDebug)
         {
             debugInfo = [..ReadDebugInfo(nops)];
-
-            if (version >= 3)
-            {
-                int nassigns = ReadUIndex();
-                for (int i = 0; i < nassigns; i++)
-                {
-                    ReadUIndex();
-                    ReadIndex();
-                    if (version >= 6) ReadIndex();
-                }
-            }
+            assigns = version >= 3 ? ReadAssigns(version) : [];
         }
 
-        return new HlFunction(type, findex, [..regs], [..ops], debugInfo);
+        return new HlFunction(type, findex, [..regs], [..ops], debugInfo, assigns)
+        {
+            LocalNameIndex = localName,
+        };
+    }
+
+    private ImmutableArray<HlAssign> ReadAssigns(int version)
+    {
+        int count = ReadUIndex();
+        var result = new HlAssign[count];
+        for (int i = 0; i < count; i++)
+        {
+            int name = ReadUIndex();
+            int position = ReadIndex();
+            int assigned = version >= 6 ? ReadIndex() : 0;
+            result[i] = new HlAssign(name, position, assigned);
+        }
+        return [..result];
     }
 
     private HlInstruction ReadInstruction(int offset)
@@ -339,7 +380,7 @@ internal sealed class HlBinaryReader(Stream stream)
             throw new InvalidDataException($"Unknown opcode 0x{opByte:X2} at instruction {offset}.");
 
         var op    = (HlOpcode)opByte;
-        int nargs = _opNargs[opByte];
+        int nargs = HlOpcodeLayout.OperandCount(op);
 
         ImmutableArray<int> operands;
         if (nargs >= 0)

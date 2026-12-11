@@ -106,6 +106,41 @@ public class HxEmitterTests
     }
 
     [Fact]
+    public void EmitEnum_ParamTakingConstructor_UsesV7ParamNames()
+    {
+        var e = new GameEnum { FullName = "pkg.Color", TypeIndex = 0 };
+        e.Constructors.Add(new GameEnumConstructor
+        {
+            Name = "Rgb",
+            Index = 0,
+            ParamTypes = [new MappedType("Int", null), new MappedType("String", null)],
+            ParamNames = ["hue", "label"],
+        });
+
+        var src = HxEmitter.EmitEnum(e);
+        Assert.Contains("public static function Rgb(hue:Int, label:String):Color {", src);
+        Assert.Contains("\"Rgb\", [hue, label]);", src);
+    }
+
+    [Fact]
+    public void EmitEnum_ParamTakingConstructor_FallsBackWhenV7NameIsInvalidOrDuplicated()
+    {
+        var e = new GameEnum { FullName = "pkg.Color", TypeIndex = 0 };
+        e.Constructors.Add(new GameEnumConstructor
+        {
+            Name = "Rgb",
+            Index = 0,
+            ParamTypes = [new MappedType("Int", null), new MappedType("Int", null), new MappedType("Int", null)],
+            ParamNames = ["class", "hue", "hue"],
+        });
+
+        var src = HxEmitter.EmitEnum(e);
+        // "class" is a Haxe keyword and the second "hue" collides - both are renamed,
+        // never emitted as-is.
+        Assert.Contains("public static function Rgb(a0:Int, hue:Int, hue_:Int):Color {", src);
+    }
+
+    [Fact]
     public void EmitEnum_UsesStdQualifiedTypeForEnumIndexCalls()
     {
         // "std.Type", never bare "Type" - avoids shadowing by a generated wrapper literally named Type.
